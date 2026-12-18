@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "Type: CD-ROM  Name: /dev/disk4"

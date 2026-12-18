@@ -1,0 +1,4 @@
+#!/bin/bash
+# Test stub (Linux only): ditto -c -k --sequesterRsrc --keepParent SRC ZIP -> zip -r
+args=(); for a in "$@"; do case "$a" in -*) ;; *) args+=("$a");; esac; done
+zip -qr "${args[1]}" "${args[0]}"

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Test stub for macOS diskutil. Fixture text comes from $STUB_DISKUTIL_LIST.
+case "$1" in
+  list) cat "${STUB_DISKUTIL_LIST:?set STUB_DISKUTIL_LIST}" ;;
+  info) dev="${2##*/}"; whole="${dev%%s[0-9]*}"; echo "   Device Identifier:        $dev"; echo "   Part of Whole:            $whole" ;;
+  eject) echo "Disk $2 ejected"; echo "$2" >> "${STUB_LOG:-/dev/null}" ;;
+  *) echo "diskutil stub: unsupported $*" >&2; exit 1 ;;
+esac

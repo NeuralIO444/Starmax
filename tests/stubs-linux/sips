@@ -1,0 +1,3 @@
+#!/bin/bash
+# Test stub: sips -s format png IN --out OUT  -> copies bytes
+in="$4"; out="$6"; cp "$in" "$out"

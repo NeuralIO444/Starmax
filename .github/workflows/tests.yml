@@ -1,0 +1,28 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q gddrescue shellcheck bats fondu zip unzip
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ddrescue bats-core shellcheck
+          brew install fondu || echo "fondu not available; font tests will skip"
+      - name: Scripts run under the system bash
+        run: /bin/bash --version | head -1
+      - name: ShellCheck
+        run: shellcheck -x scripts/*.sh scripts/lib/common.sh tests/stubs/* tests/stubs-linux/*
+      - name: Tests
+        run: bats tests/

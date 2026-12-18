@@ -1,0 +1,13 @@
+/dev/disk0 (internal, physical):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:      GUID_partition_scheme                        *500.3 GB   disk0
+   1:                        EFI EFI                     314.6 MB   disk0s1
+   2:                 Apple_APFS Container disk1         500.0 GB   disk0s2
+
+/dev/disk4 (external, physical):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:        CD_partition_scheme                        *650.2 MB   disk4
+   1:     Apple_partition_scheme                         588.9 MB   disk4s1
+   2:        Apple_partition_map                         30.7 KB    disk4s1s1
+   3:                  Apple_HFS Starmax 1               294.4 MB   disk4s1s2
+   4:                  Apple_HFS Starmax 1 B             294.4 MB   disk4s1s3

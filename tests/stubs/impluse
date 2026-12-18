@@ -1,0 +1,38 @@
+#!/bin/bash
+# Test stub for impluse-hfs. A "volume image" here is a tar whose single top-level
+# directory is the volume name (padded with zeros, like a carved partition).
+# Mirrors the real tool's limits: refuses whole-disc images (Apple partition map).
+set -euo pipefail
+cmd="$1"; img="$2"
+if [[ "$(head -c 2 "$img" | tr -d '\0')" == "ER" ]]; then echo "Not an HFS volume: $img" >&2; exit 2; fi
+# Fixture volumes: 2048-byte fake HFS header ("BD" at 1024), then a tar of the volume.
+payload() { tail -c +2049 "$img"; }
+listing=$(payload | tar -tf - 2>/dev/null) || { echo "Unreadable volume: $img" >&2; exit 2; }
+vol=$(printf '%s\n' "$listing" | head -1 | cut -d/ -f1)
+case "$cmd" in
+  list)
+    tops=$(printf '%s\n' "$listing" | awk -F/ -v v="$vol" '$1==v && $2!="" {print $2}' | awk '!s[$0]++')
+    n=$(printf '%s\n' "$tops" | grep -c . || true)
+    echo "💿 $vol contains $n items"
+    while IFS= read -r t; do
+      [[ -z "$t" ]] && continue
+      if printf '%s\n' "$listing" | grep -q "^$vol/$t/"; then
+        k=$(printf '%s\n' "$listing" | grep -c "^$vol/$t/." || true)
+        echo " 📁 $t contains $k items"
+      else
+        printf ' 📄 %s\t1 KB\n' "$t"
+      fi
+    done <<< "$tops"
+    ;;
+  extract)
+    path="$3"
+    if [[ "$path" == ":" ]]; then
+      [[ -n "${STUB_IMPLUSE_FAIL_FULL:-}" ]] && { echo "dupFNErr" >&2; exit 1; }
+      payload | tar -xf - --strip-components=1
+    else
+      item="${path#*:}"
+      payload | tar -xf - --strip-components=1 "$vol/$item"
+    fi
+    ;;
+  *) echo "unsupported" >&2; exit 1 ;;
+esac
