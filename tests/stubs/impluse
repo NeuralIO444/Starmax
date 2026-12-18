@@ -16,7 +16,7 @@ case "$cmd" in
     echo "💿 $vol contains $n items"
     while IFS= read -r t; do
       [[ -z "$t" ]] && continue
-      if printf '%s\n' "$listing" | grep -q "^$vol/$t/"; then
+      if grep -q "^$vol/$t/" <<< "$listing"; then
         k=$(printf '%s\n' "$listing" | grep -c "^$vol/$t/." || true)
         echo " 📁 $t contains $k items"
       else

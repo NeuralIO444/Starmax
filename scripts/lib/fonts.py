@@ -55,7 +55,7 @@ def main(keep):
     keep = Path(keep)
     fondu = shutil.which("fondu")
     if not fondu:
-        print("  fondu not found (brew install fondu). Skipping font conversion.")
+        print("  fondu not found (scripts/install-fondu.sh builds it). Skipping font conversion.")
         print(json.dumps({"suitcases": 0, "outputs": 0, "skipped": "no fondu"}))
         return 0
     n_suit = n_out = 0
