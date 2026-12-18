@@ -6,7 +6,7 @@ count_files() { find "$1" -type f | wc -l | tr -d ' '; }
 @test "refuses to run without --src (never sorts the Desktop by default)" {
   run "$SCRIPTS/rescue-cd.sh" --go
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--src DIR"* ]]
+  [[ "$output" == *"Which extracted disc folder should I sort? Give it with --src"* ]]
 }
 
 @test "dry-run moves nothing and evaluates heuristics" {

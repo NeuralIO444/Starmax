@@ -1,3 +1,4 @@
 #!/bin/bash
-# Test stub: run the command as the current user.
+# Test stub: run the command as the current user (accepts sudo -A like the real one).
+[[ "${1:-}" == -A ]] && shift
 exec "$@"

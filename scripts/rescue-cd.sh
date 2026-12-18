@@ -80,7 +80,7 @@ while [[ $# -gt 0 ]]; do
     --no-heuristics) HEURISTICS=0; shift ;;
     -v|--verbose) VERBOSE=1; shift ;;
     -h|--help) usage ;;
-    -*) echo "Unknown: $1" >&2; exit 1 ;;
+    -*) echo "Unknown option \"$1\". See: starmax help rescue" >&2; exit 1 ;;
     *)
       if [[ -z "$SRC" ]]; then SRC="$1"
       elif [[ -z "$NAME" ]]; then NAME="$1"
@@ -90,7 +90,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # No default source: defaulting to ~/Desktop once meant --go could sort the whole Desktop.
-[[ -z "$SRC" ]] && { echo "ERROR: give the extracted disc folder with --src DIR (see --help)." >&2; exit 1; }
+[[ -z "$SRC" ]] && { echo "Which extracted disc folder should I sort? Give it with --src, for example: starmax rescue --src ~/Desktop/\"My Disc\"" >&2; exit 1; }
 SRC="${SRC%/}"
 [[ -z "$NAME" ]] && NAME="$(basename "$SRC")"
 
@@ -102,7 +102,7 @@ CLONE_DEST="$DEST/full-extract"
 MODERN="$DEST/modern"
 LOG="$DEST/rescue.log"
 
-if [[ ! -d "$SRC" ]]; then echo "Source not found: $SRC"; exit 1; fi
+if [[ ! -d "$SRC" ]]; then echo "I can't find the folder \"$SRC\". Tip: drag the folder into Terminal to paste its exact path."; exit 1; fi
 mkdir -p "$DEST"
 exec > >(tee -a "$LOG") 2>&1
 
@@ -156,7 +156,8 @@ classify() {
   echo "_review|default"
 }
 
-count_files() { find "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
+# 0 for a folder that doesn't exist (e.g. no _junk/ on this disc) instead of failing under pipefail
+count_files() { [[ -d "$1" ]] || { echo 0; return; }; find "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
 
 # --- Plan (every top-level item, where it goes and why) ---
 PLAN_TSV="$DEST/.plan.tsv"
@@ -235,7 +236,8 @@ printf '{"source_files": %s, "sorted_files": %s, "left_in_source": %s, "full_ext
 if [[ $VERIFY_OK -eq 1 ]]; then
   echo "Verified: $SOURCE_FILES source files = $SORTED sorted + $LEFT left in source"
 else
-  echo "WARNING: file count mismatch: $SOURCE_FILES source vs $SORTED sorted + $LEFT left. See verification.json"
+  echo "Heads up, file count mismatch: $SOURCE_FILES files in the source, but $SORTED sorted + $LEFT still there."
+  echo "Nothing was deleted. The counts are in verification.json."
 fi
 
 # --- PICT side-by-side ---

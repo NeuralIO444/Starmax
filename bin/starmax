@@ -6,6 +6,7 @@
 #   starmax batch [options] DIR         rescue every extract folder in DIR
 #   starmax wizard [--yes] [--dry-run]  guided rip + rescue of one disc
 #   starmax status                      every image and rescue, and what needs attention
+#   starmax doctor                      check the tools Starmax uses, and how to add missing ones
 #   starmax index                       duplicate report across all rescued discs
 #   starmax config                      show settings and where they come from
 #   starmax config init                 write a starter config file
@@ -36,6 +37,7 @@ case "$cmd" in
   rescue) exec "$SCRIPTS/rescue-cd.sh" "$@" ;;
   batch)  exec "$SCRIPTS/batch-rescue.sh" "$@" ;;
   wizard) exec python3 "$STARMAX_LIB/wizard.py" "$@" ;;
+  doctor) exec python3 "$STARMAX_LIB/doctor.py" ;;
   status) exec python3 "$STARMAX_LIB/status.py" "$STARMAX_IMAGES" "$STARMAX_OUT" ;;
   index)
     mkdir -p "$STARMAX_OUT"
@@ -74,5 +76,5 @@ CFG
       batch) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$SCRIPTS/batch-rescue.sh" ;;
       *) usage ;;
     esac ;;
-  *) echo "Unknown command: $cmd" >&2; usage >&2; exit 1 ;;
+  *) { echo "Unknown command \"$cmd\". Here's what's available:"; echo; usage; } >&2; exit 1 ;;
 esac

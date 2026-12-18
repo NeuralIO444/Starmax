@@ -4,6 +4,7 @@ Specs: `docs/SPEC-hardening.md`. Issue drafts: `docs/issues/` (file them with `d
 
 ## Next
 - [ ] First real rip and rescue with the new pipeline on the GP60NB60; check extraction, `.status`, `modern/`
+- [ ] Build Starmax.app (`app/build-app.sh`, needs Platypus's command line tool) and try it with a disc and with a dropped folder
 - [ ] #02 Real PICT and StuffIt fixtures; PICT fallback when `sips` can't read it
 - [ ] #03 `starmax manifest --refresh` for Starmax.CD.22, Starmax 4.Back-up, Starmax 1
 
@@ -25,7 +26,8 @@ Specs: `docs/SPEC-hardening.md`. Issue drafts: `docs/issues/` (file them with `d
 - [ ] Refresh the wiki for the `starmax` CLI and wizard
 
 ## App
-- [ ] #14 Rebase `mac-app-skeleton`; app calls `bin/starmax` only, via a `--json` output mode
+- [x] Starmax.app via Platypus (double-click or drop folders; progress bar, password dialog, notification)
+- [ ] #14 Native SwiftUI app later: rebase `mac-app-skeleton`; call `bin/starmax` only, via a `--json` output mode
 
 ## Housekeeping
 - [ ] Delete merged branches (needs to be run from your Mac):

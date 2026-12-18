@@ -105,6 +105,7 @@ PY
   # The second "drive" reports a shorter disc: ddrescue trims its map, so the tail is never read
   head -c $((size - 2048)) "$T/bad.img" > "$T/short.img"
   run "$SCRIPTS/rip-old-mac-cd.sh" --resume-with "$T/short.img" "Bad"
-  [[ "$output" == *"Status: incomplete 2048 12288"* ]]
+  [[ "$output" == *"Status: incomplete, 2,048 of 12,288 bytes unreadable"* || "$output" == *"Status: incomplete, 2048 of 12288 bytes unreadable"* ]]
+  grep -qx 'incomplete 2048 12288' "$HOME/cd-archive/Bad.iso.status"
   [[ "$output" == *"--resume-with /dev/diskN \"Bad\""* ]]
 }

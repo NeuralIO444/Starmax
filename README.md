@@ -11,14 +11,23 @@ brew install ddrescue unar          # ddrescue: bad-sector tracking + resume; un
 # impluse-hfs: https://github.com/boredzo/impluse-hfs (installs as `impluse`)
 scripts/install-fondu.sh            # font suitcase converter (not in Homebrew)
 pip3 install rich                   # optional: full-colour wizard
+starmax doctor                      # checks everything above
 ln -s "$PWD/bin/starmax" /usr/local/bin/starmax
 starmax config init                 # optional: writes ~/.config/starmax/config
 ```
 Scripts run under the stock macOS `/bin/bash` (3.2); nothing else to install.
 
 ## Workflow
-The easy way: `starmax wizard` finds the inserted disc, asks a few questions (remembered for
-next time), rips it and rescues every volume. `starmax wizard --yes` skips the questions.
+The easy way: `starmax wizard` finds the inserted disc, checks your tools, asks a few questions
+(remembered for next time), rips it and rescues every volume. `starmax wizard --yes` skips the
+questions; `STARMAX_PLAIN=1` keeps it plain text. `starmax doctor` checks what's installed.
+
+### Mac app
+`app/build-app.sh` makes **Starmax.app** with [Platypus](https://sveinbjorn.org/platypus)
+(install Platypus, then its command line tool from Platypus → Settings). Open the app with a disc
+inserted to rip and rescue it with your saved wizard choices, or drop extracted folders on it.
+It shows a progress bar, asks for your password in a normal macOS dialog, and notifies you when
+it's done. Re-run the build after pulling updates; the app carries its own copy of the code.
 
 Step by step:
 ```bash
@@ -98,11 +107,12 @@ The older `~/.starmax.toml` (`preferred_device`, `keep_patterns`, `junk_names`, 
 brew install bats-core shellcheck
 bats tests/ && shellcheck -x bin/starmax scripts/*.sh scripts/lib/common.sh
 ```
-41 tests. macOS tools are stubbed (`tests/stubs/`); fixture discs have real Apple partition maps, and
+56 tests. macOS tools are stubbed (`tests/stubs/`); fixture discs have real Apple partition maps, and
 ddrescue and fondu run for real. CI runs the suite on Ubuntu and on macOS under `/bin/bash` 3.2.
 
 ## Status
-Rip, rescue, batch, wizard, status and index are done and tested (41 tests, Ubuntu + macOS CI).
+Rip, rescue, batch, wizard, status, index, doctor and the Mac app are done and tested
+(56 tests, Ubuntu + macOS CI).
 Not yet run on real hardware since the December rewrite.
 
 - What changed: [CHANGELOG.md](CHANGELOG.md)

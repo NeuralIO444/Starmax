@@ -54,12 +54,12 @@ while [[ $# -gt 0 ]]; do
     --slow) SLOW=1; shift ;;
     -v|--verbose) VERBOSE=1; shift ;;
     -h|--help) usage ;;
-    -*) echo "Unknown option: $1" >&2; exit 1 ;;
+    -*) echo "Unknown option \"$1\". See: starmax help rip" >&2; exit 1 ;;
     *) NAME="$1"; shift ;;
   esac
 done
 
-[[ -n "$RESUME_DEV" && -z "$NAME" ]] && { echo "ERROR: --resume-with needs the name of the rip to resume." >&2; exit 1; }
+[[ -n "$RESUME_DEV" && -z "$NAME" ]] && { echo "To resume, also give the rip's name, for example: starmax rip --resume-with $RESUME_DEV \"My Disc\"" >&2; exit 1; }
 
 mkdir -p "$ARCHIVE_DIR" "$LOG_DIR"
 TS=$(date +%Y%m%d-%H%M%S)
@@ -69,7 +69,16 @@ echo "=== Starmax rip $TS ==="
 echo "Log: $LOG"
 [[ $VERBOSE -eq 1 ]] && starmax_show_config
 
-IMPLUSE=$(starmax_find_impluse) || { echo "ERROR: impluse (impluse-hfs) not found. See README."; exit 1; }
+IMPLUSE=$(starmax_find_impluse) || {
+  echo "Starmax needs impluse-hfs to read old Mac discs, and it isn't installed yet."
+  echo "Setup steps: https://github.com/NeuralIO444/Starmax/wiki/How-to-Rip-a-CD  (starmax doctor checks everything)"
+  exit 1
+}
+
+# Inside Starmax.app there's no Terminal to type a password into, so sudo asks through a
+# macOS dialog instead (SUDO_ASKPASS, set by the app).
+SUDO=(sudo)
+[[ -n "${SUDO_ASKPASS:-}" ]] && SUDO=(sudo -A)
 
 # /dev/disk4s1s2 -> disk4 ; disk4 -> disk4
 whole_of() { local id="${1##*/}"; id="${id#r}"; echo "${id%%s[0-9]*}"; }
@@ -104,15 +113,15 @@ else
     /CD_partition_scheme|DVD_partition_scheme|BD_partition_scheme/ { optical=1 }
     optical && /Apple_HFS/ && !seen[d]++ { print d }')
   if [[ ${#DISKS[@]} -eq 0 ]]; then
-    echo "No optical disc with an HFS volume found."
-    echo "1. Insert disc and click Ignore."
-    echo "2. drutil -drive 1 status  (should show media, not 'No Media Inserted')"
-    echo "3. diskutil list  (find the disc)"
-    echo "4. Re-run with --device /dev/diskN"
+    echo "No optical disc with an HFS volume found yet."
+    echo "  1. Put the disc in the drive. If macOS offers to initialize it, choose Ignore."
+    echo "  2. Check the drive sees it: drutil -drive 1 status  (should not say 'No Media Inserted')"
+    echo "  3. Still nothing? Find it in 'diskutil list' and run: starmax rip --device /dev/diskN \"Name\""
     exit 1
   fi
   if [[ ${#DISKS[@]} -gt 1 ]]; then
-    echo "ERROR: more than one HFS disc inserted (${DISKS[*]}). Pick one with --device."
+    echo "There's more than one HFS disc inserted (${DISKS[*]}), so I'll let you choose."
+    echo "Pick one with --device, for example: starmax rip --device ${DISKS[0]} \"Name\""
     exit 1
   fi
   pick_device "${DISKS[0]}"
@@ -123,11 +132,12 @@ ISO="$ARCHIVE_DIR/$NAME.iso"
 MAP="$ARCHIVE_DIR/$NAME.ddrescue.map"
 
 if [[ -n "$RESUME_DEV" ]]; then
-  [[ -f "$ISO" ]] || { echo "ERROR: nothing to resume: $ISO not found."; exit 1; }
-  [[ -f "$MAP" ]] || { echo "ERROR: $MAP not found; only ddrescue rips can be resumed."; exit 1; }
-  command -v ddrescue >/dev/null 2>&1 || { echo "ERROR: resuming needs ddrescue (brew install ddrescue)."; exit 1; }
+  [[ -f "$ISO" ]] || { echo "There's no rip called \"$NAME\" to resume ($ISO). starmax status lists your rips."; exit 1; }
+  [[ -f "$MAP" ]] || { echo "\"$NAME\" was ripped without ddrescue, so there's no map to resume from. Install ddrescue (brew install ddrescue) and rip it again under a new name."; exit 1; }
+  command -v ddrescue >/dev/null 2>&1 || { echo "Resuming needs ddrescue: brew install ddrescue"; exit 1; }
 elif [[ -e "$ISO" ]]; then
-  echo "ERROR: $ISO already exists. Use a unique name, or --resume-with DEV to re-read its bad sectors."
+  echo "A rip called \"$NAME\" already exists, so I've left it alone ($ISO)."
+  echo "Pick another name, or to re-read its unreadable sectors: starmax rip --resume-with /dev/diskN \"$NAME\""
   exit 1
 fi
 
@@ -138,19 +148,19 @@ if command -v ddrescue >/dev/null 2>&1; then
   OPTS=(-b 2048 -r3)
   [[ $SLOW -eq 1 ]] && OPTS=(-b 2048 -r5 --max-read-rate=4M)
   [[ -n "$RESUME_DEV" ]] && echo "Resuming with existing map: only unreadable areas are read."
-  sudo ddrescue "${OPTS[@]}" "$SRC_DEV" "$ISO" "$MAP" || echo "ddrescue finished with residual errors (map: $MAP)"
+  "${SUDO[@]}" ddrescue "${OPTS[@]}" "$SRC_DEV" "$ISO" "$MAP" || echo "ddrescue finished with residual errors (map: $MAP)"
 else
-  echo "WARNING: ddrescue not found (brew install ddrescue). Using plain dd; bad sectors can't be tracked or resumed."
-  sudo dd if="$SRC_DEV" of="$ISO" bs=2048 || { echo "dd failed"; exit 1; }
+  echo "Note: ddrescue isn't installed (brew install ddrescue), so I'm using dd. Unreadable sectors can't be tracked or retried later."
+  "${SUDO[@]}" dd if="$SRC_DEV" of="$ISO" bs=2048 || { echo "dd failed"; exit 1; }
 fi
-sudo chown "$USER:$(id -gn)" "$ISO" "$MAP" 2>/dev/null || sudo chown "$USER" "$ISO" 2>/dev/null || true
-[[ -s "$ISO" ]] || { echo "ERROR: image is empty: $ISO"; exit 1; }
+"${SUDO[@]}" chown "$USER:$(id -gn)" "$ISO" "$MAP" 2>/dev/null || "${SUDO[@]}" chown "$USER" "$ISO" 2>/dev/null || true
+[[ -s "$ISO" ]] || { echo "The disc image came out empty, so there's nothing to extract. Check the drive sees the disc (drutil -drive 1 status) and try the other drive."; exit 1; }
 
 # --- Find HFS volumes ------------------------------------------------------------
 WORK="$ARCHIVE_DIR/.work-$TS"
 VOLS=()
 while IFS= read -r v; do [[ -n "$v" ]] && VOLS+=("$v"); done < <(python3 "$STARMAX_LIB/apm.py" list "$ISO" || true)
-[[ ${#VOLS[@]} -eq 0 ]] && echo "WARNING: no HFS volume found in the image; nothing to extract."
+[[ ${#VOLS[@]} -eq 0 ]] && echo "Note: I couldn't find an HFS volume inside the image, so there's nothing to extract. The image is kept: $ISO"
 
 # Image file for volume N: the master itself when it's a bare volume, else a carved copy.
 vol_image() {
@@ -184,9 +194,20 @@ else
   STATUS="unknown (no ddrescue map)"
 fi
 echo "$STATUS" > "$ISO.status"
+# Plain-words version of the status for people; .status keeps the machine-readable line
+human_status() {
+  case "$1" in
+    complete*) echo "complete, every sector was read" ;;
+    incomplete*)
+      local bad total
+      read -r _ bad total <<< "$1"
+      echo "incomplete, $(printf "%'d" "$bad" 2>/dev/null || echo "$bad") of $(printf "%'d" "$total" 2>/dev/null || echo "$total") bytes unreadable" ;;
+    *) echo "$1" ;;
+  esac
+}
 echo "SHA-256: $SHA"
 echo "Image size: $(wc -c < "$ISO" | tr -d ' ') bytes"
-echo "Status: $STATUS"
+echo "Status: $(human_status "$STATUS")"
 case "$STATUS" in incomplete*)
   echo "Some sectors are unreadable. Try the other drive:"
   echo "  scripts/rip-old-mac-cd.sh --resume-with /dev/diskN \"$NAME\"" ;;
@@ -257,7 +278,7 @@ echo
 echo "Files extracted: $(find "$DEST" -type f 2>/dev/null | wc -l | tr -d ' ')"
 echo "Image (preservation master): $ISO"
 echo "SHA-256: $SHA"
-echo "Status: $STATUS"
+echo "Status: $(human_status "$STATUS")"
 if [[ $NO_EJECT -eq 0 && -n "$CD_DISK" ]]; then diskutil eject "$CD_DISK" >/dev/null 2>&1 || true; fi
 starmax_notify "Rip of $NAME finished: $STATUS"
 echo "=== Complete. Log: $LOG ==="

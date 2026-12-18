@@ -3,3 +3,4 @@
 *-keepers.zip
 __pycache__/
 *.pyc
+dist/

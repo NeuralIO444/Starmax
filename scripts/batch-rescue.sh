@@ -51,8 +51,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z "$TARGET" ]] && { echo "Usage: $0 [--only 'Starmax*'] [--clone ...] <dir-of-extracts>"; exit 1; }
-[[ -d "$TARGET" ]] || { echo "Not a directory: $TARGET"; exit 1; }
+[[ -z "$TARGET" ]] && { echo "Which folder of extracted discs should I go through? For example: starmax batch --only 'Starmax*' ~/Desktop/"; exit 1; }
+[[ -d "$TARGET" ]] || { echo "I can't find the folder \"$TARGET\"."; exit 1; }
 
 mkdir -p "$OUTBASE"
 echo "=== Starmax batch rescue $TS ===" | tee "$SUMMARY"

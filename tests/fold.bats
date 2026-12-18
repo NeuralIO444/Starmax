@@ -50,6 +50,14 @@ assert 'Say \"Hi\" & <Bye>' in acts" "$(OUT Disc)/plan.json"
   [ -d "$(OUT Disc)/_review/Few" ]
 }
 
+@test "an extract with nothing to junk or review still finishes and verifies" {
+  mkdir -p "$T/Disc/Fonts"; echo f > "$T/Disc/Fonts/Helvetica"
+  run "$SCRIPTS/rescue-cd.sh" --src "$T/Disc" --go
+  [ "$status" -eq 0 ]
+  grep -q '"ok": true' "$(OUT Disc)/verification.json"
+  [ -f "$(OUT Disc)/keepers.manifest.json" ]
+}
+
 @test "verification.json accounts for every source file, including ones left behind" {
   make_extract "$T/Disc"
   mkdir -p "$(OUT Disc)/keepers/Fonts"            # already there: Fonts stays in the source

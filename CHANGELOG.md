@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-18 — Starmax.app and a kinder wizard
+- **Starmax.app** via Platypus (`app/build-app.sh`): open it with a disc inserted, or drop extracted folders on it. Progress bar with details, password through a macOS dialog (`sudo -A` + `app/askpass.sh`), notification when done, original disc-and-star icon. The code is unpacked once per version into `~/Library/Application Support/Starmax/`.
+- **`starmax doctor`**: checks impluse-hfs, ddrescue, fondu, unar, rich and ffmpeg, and says how to add anything missing.
+- **Wizard rewritten** to be friendly: four labelled steps, a tools check, waits for you to insert the disc, suggests a fresh name instead of failing on an existing one, "use the recommended settings?" instead of eight questions, a plain-words plan before anything runs, a summary with next steps, offers to open the folder in Finder, and kind messages on Ctrl-C. `STARMAX_PLAIN=1` for plain text.
+- **Every error message** in rip, rescue, batch and `starmax` now says what happened and what to do next.
+- Rip status is printed in plain words ("incomplete, 2,048 of 12,288 bytes unreadable"); `.status` keeps the machine-readable line.
+- Fixed: a rescue of an extract with nothing to junk or review stopped right after sorting, without reports, manifest or zip.
+
 ## 2026-12-18 — Fold engineering-pass + TUI wizard
 - **Sorting by Finder type code** (`XDOC`, `FFIL`, `PICT`…) as well as extension, so extensionless OS 9 files sort correctly. `types.json` and the keepers manifest (format 2) record type and creator.
 - `--plan` writes `plan.json`: every top-level item, where it goes and why. Moves nothing.
