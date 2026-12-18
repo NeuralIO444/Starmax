@@ -1,6 +1,6 @@
 # Starmax hardening and features spec
 
-Covers the 14 drafts in `docs/issues/`. File them with `docs/issues/file-all.sh` (needs `gh auth login`).
+Covers the issue drafts in `docs/issues/`. File them with `docs/issues/file-all.sh` (needs `gh auth login`).
 
 ## Goals
 1. Nothing classic is lost: resource forks, type codes, dates and every sector survive into the archive.
@@ -11,7 +11,7 @@ Covers the 14 drafts in `docs/issues/`. File them with `docs/issues/file-all.sh`
 
 | Milestone | Issues | Why first |
 |---|---|---|
-| M1 Correct sorting | #01 type codes, #02 real PICT/StuffIt tests | Extensionless Quark files and suitcases are being missed today |
+| M1 Correct sorting | ~~#01 type codes~~ (done), #02 real PICT/StuffIt tests | Extensionless Quark files and suitcases are being missed today |
 | M2 Trustworthy archive | #03 manifest refresh, #13 manifest v2, #12 verify, #11 chunked hashing | Old discs can't be indexed; no bit-rot check exists |
 | M3 Safe operation | #05 temp cleanup, #08 free space + lock, #10 extract count check, #09 debug trace | Failure modes that leave junk or hide partial results |
 | M4 Communication | #04 mixed layouts, #06 automations, #07 cloud-sync warning | Docs and warnings for changes already shipped |
