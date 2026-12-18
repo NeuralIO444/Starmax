@@ -5,21 +5,23 @@
 #
 # Options:
 #   --only PATTERN     Only process folders whose name matches the glob (e.g. 'Starmax*')
-#   --clone --convert-pict --extract-sit --no-heuristics etc. (passed through)
+#   --clone --convert-pict --extract-sit --convert-fonts --no-heuristics etc. (passed through)
 #
 # Example:
 #   scripts/batch-rescue.sh --only 'Starmax*' --clone --convert-pict ~/Desktop/
 #
 # Skips the output directory (CD-Archive) automatically so it never clones itself.
 # Each matching subdirectory is treated as one disc extract.
-# Output goes to ~/Desktop/CD-Archive/<name>/
-# Summary is written to a timestamped file under ~/Desktop/CD-Archive/
+# Output goes to $STARMAX_OUT/<name>/ (default ~/Desktop/CD-Archive)
+# Summary is written to a timestamped file under $STARMAX_OUT/
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
 RESCUE="$SCRIPT_DIR/rescue-cd.sh"
-OUTBASE="$HOME/Desktop/CD-Archive"
+OUTBASE="$STARMAX_OUT"
 TS=$(date +%Y%m%d-%H%M%S)
 SUMMARY="$OUTBASE/batch-summary-$TS.txt"
 EXTRA_ARGS=()
@@ -31,7 +33,7 @@ while [[ $# -gt 0 ]]; do
     --only)
       ONLY_PATTERN="$2"
       shift 2 ;;
-    --clone|--convert-pict|--extract-sit|--no-heuristics|--go)
+    --clone|--convert-pict|--extract-sit|--convert-fonts|--no-heuristics|--go)
       EXTRA_ARGS+=("$1")
       shift ;;
     -*)
@@ -58,7 +60,7 @@ while IFS= read -r -d '' dir; do
   name=$(basename "$dir")
 
   # Always skip the output directory itself
-  if [[ "$name" == "CD-Archive" || "$dir" == "$OUTBASE" ]]; then
+  if [[ "$name" == "$(basename "$OUTBASE")" || "$(cd "$dir" && pwd)" == "$(cd "$OUTBASE" && pwd)" ]]; then
     echo "SKIP (output dir): $name" | tee -a "$SUMMARY"
     continue
   fi

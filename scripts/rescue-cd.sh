@@ -3,21 +3,22 @@
 # Heuristics on by default (evaluated in dry-run too). PICT side-by-side. .sit extract. MD+JSON reports.
 # --clone does a full unmodified copy of the extract first (nothing moved).
 #
-# Usage: scripts/rescue-cd.sh [options] [src-dir] [name]
+# Usage: scripts/rescue-cd.sh [options] --src DIR [name]   (or: rescue-cd.sh [options] DIR [name])
 #
 # Options:
 #   --go                 Live mode (default dry-run)
 #   --clone              Full unmodified copy of source into DEST/full-extract/ (then optional sort)
-#   -s, --src DIR        Source extracted folder
-#   -n, --name NAME      Disc name
-#   -o, --outdir DIR     Output base (default: ~/Desktop/CD-Archive)
+#   -s, --src DIR        Source extracted folder (required)
+#   -n, --name NAME      Disc name (default: the source folder's name)
+#   -o, --outdir DIR     Output base (default: $STARMAX_OUT, ~/Desktop/CD-Archive)
 #   --keep LIST          Extra keep names (comma)
 #   --junk LIST          Extra junk names (comma)
 #   --convert-pict       Side-by-side PICT/PCT → PNG via sips
 #   --extract-sit        Extract .sit/.sitx with unar (if present)
+#   --convert-fonts      Side-by-side font suitcase → TTF/PFB/BDF via fondu, in keepers/fonts-converted/
 #   --manifest           Write keepers.manifest.json (default on with --go)
 #   --no-heuristics      Disable recursive content heuristics
-#   -v, --verbose
+#   -v, --verbose        Also print the active settings
 #   -h, --help
 #
 # NOTHING is deleted. Junk goes to _junk/; you trash it in Finder after review.
@@ -25,20 +26,25 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+
 SRC=""
 NAME=""
-OUTBASE="$HOME/Desktop/CD-Archive"
+OUTBASE="$STARMAX_OUT"
 GO=0
 CLONE=0
 VERBOSE=0
 CONVERT_PICT=0
 EXTRACT_SIT=0
+CONVERT_FONTS=0
 DO_MANIFEST=1
 HEURISTICS=1
 EXTRA_KEEP=""
 EXTRA_JUNK=""
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# //'; exit 0; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -51,6 +57,7 @@ while [[ $# -gt 0 ]]; do
     --junk) EXTRA_JUNK="$2"; shift 2 ;;
     --convert-pict) CONVERT_PICT=1; shift ;;
     --extract-sit) EXTRACT_SIT=1; shift ;;
+    --convert-fonts) CONVERT_FONTS=1; shift ;;
     --manifest) DO_MANIFEST=1; shift ;;
     --no-heuristics) HEURISTICS=0; shift ;;
     -v|--verbose) VERBOSE=1; shift ;;
@@ -64,8 +71,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z "$SRC" ]] && SRC="$HOME/Desktop"
-[[ -z "$NAME" ]] && NAME="rescued-$(date +%Y%m%d)"
+# No default source: defaulting to ~/Desktop once meant --go could sort the whole Desktop.
+[[ -z "$SRC" ]] && { echo "ERROR: give the extracted disc folder with --src DIR (see --help)." >&2; exit 1; }
+SRC="${SRC%/}"
+[[ -z "$NAME" ]] && NAME="$(basename "$SRC")"
 
 DEST="$OUTBASE/$NAME"
 KEEP="$DEST/keepers"
@@ -84,6 +93,7 @@ echo "Dest:   $DEST"
 echo "Mode:   $([[ $GO -eq 1 ]] && echo LIVE || echo DRY-RUN)"
 echo "Clone:   $([[ $CLONE -eq 1 ]] && echo ON || echo OFF)"
 echo "Heuristics: $([[ $HEURISTICS -eq 1 ]] && echo ON || echo OFF)"
+[[ $VERBOSE -eq 1 ]] && starmax_show_config
 
 # --- Clone mode (full unmodified copy) ---
 if [[ $CLONE -eq 1 ]]; then
@@ -151,7 +161,7 @@ done < <(find "$SRC" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
 
 if [[ $GO -eq 0 ]]; then
   echo
-  echo "Dry-run complete. Re-run with --go (and optional --clone --convert-pict --extract-sit)."
+  echo "Dry-run complete. Re-run with --go (and optional --clone --convert-pict --extract-sit --convert-fonts)."
   exit 0
 fi
 
@@ -190,6 +200,13 @@ if [[ $EXTRACT_SIT -eq 1 ]]; then
       fi
     done || true
   fi
+fi
+
+# --- Font suitcases ---
+if [[ $CONVERT_FONTS -eq 1 ]]; then
+  echo
+  echo "--- font suitcases → fonts-converted/ (side-by-side) ---"
+  python3 "$STARMAX_LIB/fonts.py" "$KEEP" || echo "  font conversion failed"
 fi
 
 # --- Inventory (MD + JSON) ---
@@ -247,7 +264,11 @@ PY
   find "$KEEP" -type f \( -iname '*.sit' -o -iname '*.sitx' \) 2>/dev/null | sed "s|$KEEP/||" || true
   echo ""
   echo "## Modernize checklist"
-  echo "- [ ] Fonts: suitcases/.bmap → FontForge / TTF (detection only in this phase)"
+  if [[ $CONVERT_FONTS -eq 1 ]]; then
+    echo "- [ ] Fonts: check keepers/fonts-converted/ (bitmap-only suitcases give .bdf; outline fonts .ttf/.pfb)"
+  else
+    echo "- [ ] Fonts: re-run with --convert-fonts to unpack suitcases via fondu"
+  fi
   echo "- [ ] .qxd → open in InDesign (File → Open). Install recovered TTFs first."
   echo "- [ ] PICT originals kept; PNGs side-by-side if --convert-pict was used"
   echo "- [ ] Review _review/ and trash _junk/ in Finder"
