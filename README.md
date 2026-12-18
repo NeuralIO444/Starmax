@@ -98,18 +98,16 @@ The older `~/.starmax.toml` (`preferred_device`, `keep_patterns`, `junk_names`, 
 brew install bats-core shellcheck
 bats tests/ && shellcheck -x bin/starmax scripts/*.sh scripts/lib/common.sh
 ```
-macOS tools are stubbed (`tests/stubs/`); fixture discs have real Apple partition maps, and
+41 tests. macOS tools are stubbed (`tests/stubs/`); fixture discs have real Apple partition maps, and
 ddrescue and fondu run for real. CI runs the suite on Ubuntu and on macOS under `/bin/bash` 3.2.
 
 ## Status
-- [x] Phase 1–3: hardened rip, rescue, batch, clone mode
-- [x] Whole-disc imaging, two-drive resume, completeness status
-- [x] Font suitcase conversion (fondu)
-- [x] `starmax` CLI, shared config, cross-disc duplicate index
-- [x] Test suite + CI (Ubuntu + macOS)
-- [x] Type-code sorting, plan mode, modern copies, verification, status, guided wizard
-- [ ] Open items: `docs/SPEC-hardening.md` and `docs/issues/`
-- [ ] One-button Mac app (skeleton on `mac-app-skeleton`)
+Rip, rescue, batch, wizard, status and index are done and tested (41 tests, Ubuntu + macOS CI).
+Not yet run on real hardware since the December rewrite.
+
+- What changed: [CHANGELOG.md](CHANGELOG.md)
+- Known issues: [BUGS.md](BUGS.md)
+- What's next: [TODO.md](TODO.md), [spec](docs/SPEC-hardening.md), [issue drafts](docs/issues/)
 
 Prototype discs (Oct 2026): Starmax.CD.22 done; Starmax 4.Back-up fully processed;
 Starmax 1 both slices imaged with GP60NB60, extracted, sorted.
