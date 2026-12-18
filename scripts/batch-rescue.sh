@@ -73,13 +73,13 @@ while IFS= read -r -d '' dir; do
   fi
 
   echo "--- Processing: $name ---" | tee -a "$SUMMARY"
-  if "$RESCUE" --src "$dir" --name "$name" --go "${EXTRA_ARGS[@]}" >>"$SUMMARY" 2>&1; then
+  if "$RESCUE" --src "$dir" --name "$name" --go ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} >>"$SUMMARY" 2>&1; then
     echo "OK: $name" | tee -a "$SUMMARY"
   else
     echo "FAILED: $name" | tee -a "$SUMMARY"
   fi
   echo | tee -a "$SUMMARY"
-  ((count++))
+  count=$((count+1))  # ((count++)) returns 1 at 0 and trips set -e
 done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -type d -print0)
 
 echo "=== Batch complete: $count items ===" | tee -a "$SUMMARY"

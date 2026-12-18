@@ -272,15 +272,23 @@ if os.path.isdir(keep):
         for fn in fs:
             p = Path(root)/fn
             try:
-                data = p.read_bytes()
-                h = hashlib.sha256(data).hexdigest()
                 st = p.stat()
-                entries.append({
+                entry = {
                     "path": str(p.relative_to(keep)),
                     "size": st.st_size,
                     "mtime": int(st.st_mtime),
-                    "sha256": h
-                })
+                    "sha256": hashlib.sha256(p.read_bytes()).hexdigest()
+                }
+                # Classic Mac files (font suitcases, many apps) live in the resource fork
+                rsrc = Path(str(p) + "/..namedfork/rsrc")
+                try:
+                    rdata = rsrc.read_bytes()
+                except OSError:
+                    rdata = b""
+                if rdata:
+                    entry["rsrc_size"] = len(rdata)
+                    entry["rsrc_sha256"] = hashlib.sha256(rdata).hexdigest()
+                entries.append(entry)
             except Exception:
                 pass
 with open(out, "w") as f:
@@ -291,10 +299,10 @@ fi
 
 # --- Archive ---
 echo
-echo "--- archive ---"
+echo "--- archive (ditto keeps resource forks; zip -r drops them) ---"
 ZIP="$DEST/$NAME-keepers.zip"
 if [[ ! -f "$ZIP" ]]; then
-  (cd "$DEST" && zip -qr "$NAME-keepers.zip" keepers) && echo "Zip: $ZIP" || echo "Zip skipped (empty or error)"
+  (cd "$DEST" && ditto -c -k --sequesterRsrc --keepParent keepers "$NAME-keepers.zip") && echo "Zip: $ZIP" || echo "Zip skipped (empty or error)"
 else
   echo "Zip exists, skipped."
 fi

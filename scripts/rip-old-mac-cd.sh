@@ -59,7 +59,9 @@ if [[ -n "$FORCE_DEV" ]]; then
   CD_DISK=$(diskutil info "$HFS_DEV" 2>/dev/null | awk '/Part of Whole:/ {print $NF; exit}' || echo "unknown")
   echo "Forced device: $HFS_DEV (whole: $CD_DISK)"
 else
-  mapfile -t CANDIDATES < <(diskutil list | awk '
+  # bash 3.2 (macOS /bin/bash) has no mapfile
+  CANDIDATES=()
+  while IFS= read -r line; do CANDIDATES+=("$line"); done < <(diskutil list | awk '
     /^\/dev\/ { d=$1; c=0 }
     /CD_partition_scheme|BD_partition_scheme|DVD_partition_scheme/ { c=1 }
     c && /Apple_HFS/ { print d, "/dev/" $NF }
@@ -102,19 +104,13 @@ else
 fi
 sudo chown "$USER:$(id -gn)" "$ISO" 2>/dev/null || sudo chown "$USER" "$ISO"
 
-echo "SHA-256..."
-SHA=$(shasum -a 256 "$ISO" | awk '{print $1}')
-echo "$SHA  $NAME.iso" > "$ISO.sha256"
-echo "SHA-256: $SHA"
-
 # Auto volume name (only if still default and no collision)
 if [[ "$NAME" == OldMacCD-* ]]; then
-  VOL=$(impluse-hfs list "$ISO" 2>/dev/null | awk -F' contains ' '/^\ud83d\udcbf / { gsub(/^\ud83d\udcbf /, "", $1); print $1; exit }' || true)
+  VOL=$(impluse-hfs list "$ISO" 2>/dev/null | awk -F' contains ' '/^💿 / { sub(/^💿 /, "", $1); print $1; exit }' || true)
   if [[ -n "$VOL" ]]; then
     SAFE=$(printf '%s' "$VOL" | tr -cd '[:alnum:] ._-')
     if [[ -n "$SAFE" && ! -e "$ARCHIVE_DIR/$SAFE.iso" ]]; then
       mv "$ISO" "$ARCHIVE_DIR/$SAFE.iso"
-      mv "$ISO.sha256" "$ARCHIVE_DIR/$SAFE.iso.sha256" 2>/dev/null || true
       ISO="$ARCHIVE_DIR/$SAFE.iso"
       DEST="$HOME/Desktop/$SAFE"
       NAME="$SAFE"
@@ -123,6 +119,12 @@ if [[ "$NAME" == OldMacCD-* ]]; then
   fi
 fi
 
+# Checksum after any rename so the .sha256 names the final file
+echo "SHA-256..."
+SHA=$(shasum -a 256 "$ISO" | awk '{print $1}')
+echo "$SHA  $NAME.iso" > "$ISO.sha256"
+echo "SHA-256: $SHA"
+
 mkdir -p "$DEST"
 echo "Extracting to $DEST"
 ERR="$LOG_DIR/extract-$TS.err"
@@ -130,15 +132,16 @@ if impluse-hfs extract "$ISO" ':' >"$ERR" 2>&1; then
   echo "Full extract OK."
 else
   echo "Full extract failed; resilient fallback (empty names / dupFNErr)."
-  python3 - "$ISO" "$DEST" "$ERR" <<'PY'
+  if python3 - "$ISO" "$DEST" "$ERR" <<'PY'
 import subprocess, sys, os, re, json
+DISC, FOLDER, FILE = '\U0001F4BF', '\U0001F4C1', '\U0001F4C4'
 iso, dest, err = sys.argv[1:4]
 out = subprocess.run(['impluse-hfs','list',iso], capture_output=True, text=True).stdout
 vol, items, seen = None, [], set()
 for line in out.splitlines():
-    m = re.match(r'^\ud83d\udcbf (.+) contains \d+ items$', line)
+    m = re.match('^' + DISC + r' (.+) contains \d+ items$', line)
     if m: vol = m.group(1); continue
-    if vol and re.match(r'^ [\ud83d\udcc1\ud83d\udcc4] ', line):
+    if vol and line[:3] in (' ' + FOLDER + ' ', ' ' + FILE + ' '):
         name = line[3:].split('\t')[0].split(' contains ')[0].strip()
         if name and name not in seen: seen.add(name); items.append(name)
 if not items: sys.exit(1)
@@ -153,6 +156,7 @@ if fails:
     with open(err+'.json','w') as f: json.dump(fails,f,indent=2)
     print('Failures:', err+'.json')
 PY
+  then :; else echo "Fallback extract failed too; see $ERR (continuing so the disc still ejects)."; fi
 fi
 
 echo "Files extracted: $(find "$DEST" -type f 2>/dev/null | wc -l | tr -d ' ')"
