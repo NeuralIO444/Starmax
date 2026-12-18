@@ -10,17 +10,24 @@ Full walkthroughs, format guides, and every failure mode hit so far:
 brew install ddrescue unar          # ddrescue: bad-sector tracking + resume; unar: StuffIt
 # impluse-hfs: https://github.com/boredzo/impluse-hfs (installs as `impluse`)
 scripts/install-fondu.sh            # font suitcase converter (not in Homebrew)
+pip3 install rich                   # optional: full-colour wizard
 ln -s "$PWD/bin/starmax" /usr/local/bin/starmax
 starmax config init                 # optional: writes ~/.config/starmax/config
 ```
 Scripts run under the stock macOS `/bin/bash` (3.2); nothing else to install.
 
 ## Workflow
+The easy way: `starmax wizard` finds the inserted disc, asks a few questions (remembered for
+next time), rips it and rescues every volume. `starmax wizard --yes` skips the questions.
+
+Step by step:
 ```bash
 starmax rip "Starmax 1"                       # image whole disc, extract every HFS volume
 starmax rip --resume-with /dev/disk5 "Starmax 1"   # re-read only the bad sectors on the other drive
-starmax rescue --src ~/Desktop/"Starmax 1" --go --clone --convert-pict --extract-sit --convert-fonts
-starmax batch --only 'Starmax*' --clone --convert-fonts ~/Desktop/
+starmax rescue --src ~/Desktop/"Starmax 1" --plan        # plan.json: what goes where, and why
+starmax rescue --src ~/Desktop/"Starmax 1" --go --convert-fonts --sanitize --quick-view
+starmax batch --only 'Starmax*' --skip-processed --convert-fonts ~/Desktop/
+starmax status                                # images, rescues, anything that needs attention
 starmax index                                 # duplicate report across all rescued discs
 ```
 `starmax help <command>` shows every option. The `scripts/*.sh` files still work on their own.
@@ -40,12 +47,20 @@ starmax index                                 # duplicate report across all resc
 
 ### Rescue
 - Sorts an extract into `keepers/`, `_junk/`, `_review/` under `~/Desktop/CD-Archive/<name>/`.
-  Dry-run by default; `--go` to act. `--src` is required.
-- `--clone` keeps an untouched copy in `full-extract/`.
+  Dry-run by default; `--go` to act; `--plan` writes `plan.json`. `--src` is required.
+- Recognises files by **Finder type code** (`XDOC` Quark, `FFIL` suitcase, `PICT`…) as well as
+  extension, so extensionless OS 9 files sort correctly. A folder becomes a keeper when it matches
+  `STARMAX_KEEP_PATTERNS` or holds ≥1 Quark file, ≥2 fonts or ≥5 images (configurable).
+- Keeps an untouched copy in `full-extract/` (default; `--no-clone` to skip).
+- Every run writes `verification.json` and exits 2 if any source file is unaccounted for.
+- `--export-modern` makes copies in `modern/{fonts,qxd,images,other}` for today's apps, adding
+  extensions from type codes; `--sanitize` gives those copies safe names, `--quick-view` adds
+  previews, `--strip-icons` clears classic custom icons on them. Keepers are never changed.
 - `--convert-fonts` unpacks font suitcases (resource fork) with fondu into
   `keepers/fonts-converted/`; `--convert-pict` and `--extract-sit` work side-by-side too.
-- Reports: `loot-report.md/.json`, `keepers.manifest.json` (sha256 of data **and** resource
-  fork), and `<name>-keepers.zip` made with `ditto`, so resource forks survive.
+- Reports: `loot-report.md/.json`, `fonts.md/.json`, `types.json` (type/creator per file),
+  `keepers.manifest.json` (sha256 of data **and** resource fork, plus type codes), and
+  `<name>-keepers.zip` made with `ditto`, so resource forks survive.
 
 **Nothing is deleted.** Trash `_junk/` in Finder after review.
 
@@ -65,6 +80,13 @@ Environment variables override `~/.config/starmax/config`, which overrides the d
 | `STARMAX_EXTRACT_ROOT` | `~/Desktop` | raw extracts from rip |
 | `STARMAX_OUT` | `~/Desktop/CD-Archive` | rescue output, batch summaries, index |
 | `STARMAX_KEEP` / `STARMAX_JUNK` | — | extra comma-separated names for sorting |
+| `STARMAX_KEEP_PATTERNS` | — | globs that always go to keepers (`Club*,Flyer*`) |
+| `STARMAX_QXD/FONT/IMAGE_THRESHOLD` | 1 / 2 / 5 | how many make a folder a keeper |
+| `STARMAX_DEVICE` | — | default `--device` for rip |
+| `STARMAX_NOTIFY` | 0 | 1 = macOS notification when jobs finish |
+
+The older `~/.starmax.toml` (`preferred_device`, `keep_patterns`, `junk_names`, `*_threshold`,
+`notify`) is still read, below the config file.
 
 ## Hardware notes
 - **Preferred drive:** HL-DT-ST DVDRAM GP60NB60 (rev LI02) — more reliable on aged 1990s CDs.
@@ -85,6 +107,8 @@ ddrescue and fondu run for real. CI runs the suite on Ubuntu and on macOS under 
 - [x] Font suitcase conversion (fondu)
 - [x] `starmax` CLI, shared config, cross-disc duplicate index
 - [x] Test suite + CI (Ubuntu + macOS)
+- [x] Type-code sorting, plan mode, modern copies, verification, status, guided wizard
+- [ ] Open items: `docs/SPEC-hardening.md` and `docs/issues/`
 - [ ] One-button Mac app (skeleton on `mac-app-skeleton`)
 
 Prototype discs (Oct 2026): Starmax.CD.22 done; Starmax 4.Back-up fully processed;
