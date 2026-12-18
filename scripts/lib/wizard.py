@@ -25,7 +25,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[2]
 STARMAX = str(ROOT / "bin" / "starmax")
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "starmax"
+CONFIG_DIR = Path.home() / ".config" / "starmax"   # same place as the config file (common.sh)
 ANSWERS = CONFIG_DIR / "wizard.json"
 LEGACY_ANSWERS = Path.home() / ".starmax-wizard.json"
 console = Console() if RICH else None
