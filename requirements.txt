@@ -1,0 +1,2 @@
+# Optional: full-colour starmax wizard. Everything else needs only the Python 3 standard library.
+rich>=13.0

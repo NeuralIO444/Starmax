@@ -51,3 +51,18 @@ on_mac() { [[ "$(uname)" == Darwin ]]; }
 
 # An extract folder as rip produces it
 make_extract() { make_tree "$1"; mkdir -p "$1/Applications"; echo app > "$1/Applications/SimpleText"; }
+
+# set_type FILE TYPE CREATOR [FLAGS_HEX] : Finder type/creator (and flags) like a classic Mac file
+set_type() {
+  python3 - "$@" <<'PY'
+import os, sys, subprocess
+path, typ, creator = sys.argv[1], sys.argv[2], sys.argv[3]
+flags = int(sys.argv[4], 16) if len(sys.argv) > 4 else 0
+fi = typ.encode("mac_roman").ljust(4)[:4] + creator.encode("mac_roman").ljust(4)[:4] + flags.to_bytes(2, "big") + bytes(22)
+if sys.platform == "darwin":
+    subprocess.run(["xattr", "-wx", "com.apple.FinderInfo", fi.hex(), path], check=True)
+else:
+    os.setxattr(path, b"user.com.apple.FinderInfo", fi)
+PY
+}
+get_type() { python3 -c "import sys; sys.path.insert(0, '$REPO/scripts/lib'); import macmeta; fi = macmeta.finder_info(sys.argv[1]); print(fi[:4].decode() if fi else '', int.from_bytes(fi[8:10], 'big') if fi else 0)" "$1"; }

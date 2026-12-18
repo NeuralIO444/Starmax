@@ -24,6 +24,8 @@ jobs:
       - name: Scripts run under the system bash
         run: /bin/bash --version | head -1
       - name: ShellCheck
-        run: shellcheck -x bin/starmax scripts/*.sh scripts/lib/common.sh tests/stubs/* tests/stubs-linux/*
+        run: shellcheck -x bin/starmax scripts/*.sh scripts/lib/common.sh tests/stubs/* tests/stubs-linux/* docs/issues/file-all.sh
+      - name: Python syntax
+        run: python3 -m py_compile scripts/lib/*.py tests/fixtures/*.py
       - name: Tests
         run: bats tests/

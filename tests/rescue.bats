@@ -14,8 +14,7 @@ count_files() { find "$1" -type f | wc -l | tr -d ' '; }
   before=$(count_files "$T/Disc")
   run "$SCRIPTS/rescue-cd.sh" --src "$T/Disc"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"would move: Projects -> keepers/"* ]]
-  [[ "$output" == *"heuristic → keepers: Projects (qxd=1"* ]]
+  [[ "$output" == *"would move: Projects -> keepers/  (qxd=1 fonts=0 images=0)"* ]]
   [ "$(count_files "$T/Disc")" -eq "$before" ]
 }
 

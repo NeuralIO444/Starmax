@@ -5,7 +5,7 @@
 # Usage: scripts/rip-old-mac-cd.sh [options] [name]
 #
 # Options:
-#   -d, --device DEV     Disc to image (e.g. /dev/disk4). A slice such as /dev/disk4s1s2
+#   -d, --device DEV     Disc to image (e.g. /dev/disk4; default $STARMAX_DEVICE if set). A slice such as /dev/disk4s1s2
 #                        is widened to its whole disc unless --slice-only is given.
 #                        A regular file is treated as an existing image (handy for re-runs/tests).
 #   --slice-only         Image only the slice given with --device (the old behaviour)
@@ -22,7 +22,8 @@
 # copied out to a temporary image for impluse (it can't read whole-disc images) and extracted
 # to $STARMAX_EXTRACT_ROOT/<name>/ (one subfolder per volume when the disc has several).
 # Name optional (auto from first volume or OldMacCD-<timestamp>); refuses to overwrite an image.
-# Writes <name>.iso, .sha256, .status (complete / incomplete N bytes unreadable) and the ddrescue map.
+# Writes <name>.iso, .sha256, .status (complete / incomplete N bytes unreadable), the ddrescue map,
+# and <name>.extracts (one extract folder per line, for rescue/wizard).
 
 set -euo pipefail
 
@@ -33,7 +34,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARCHIVE_DIR="$STARMAX_IMAGES"
 LOG_DIR="$STARMAX_LOGS"
 DEV_PREFIX="${STARMAX_DEV_PREFIX:-/dev}"   # tests point this at a temp dir
-FORCE_DEV=""
+FORCE_DEV="${STARMAX_DEVICE:-}"
 SLICE_ONLY=0
 RESUME_DEV=""
 NO_EJECT=0
@@ -41,7 +42,7 @@ VERBOSE=0
 SLOW=0
 NAME=""
 
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 0; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -232,6 +233,8 @@ if fails:
 PY
 }
 
+EXTRACTS="$ARCHIVE_DIR/$NAME.extracts"
+: > "$EXTRACTS"
 i=0
 while [[ $i -lt ${#VOLS[@]} ]]; do
   img=$(vol_image "$i")
@@ -244,6 +247,7 @@ while [[ $i -lt ${#VOLS[@]} ]]; do
   fi
   echo "Volume $i -> $dir"
   extract_volume "$img" "$dir" "$i"
+  printf '%s\n' "$dir" >> "$EXTRACTS"
   i=$((i+1))
 done
 # Carved images are copies of parts of the master; re-carve with scripts/lib/apm.py if needed.
@@ -255,4 +259,5 @@ echo "Image (preservation master): $ISO"
 echo "SHA-256: $SHA"
 echo "Status: $STATUS"
 if [[ $NO_EJECT -eq 0 && -n "$CD_DISK" ]]; then diskutil eject "$CD_DISK" >/dev/null 2>&1 || true; fi
+starmax_notify "Rip of $NAME finished: $STATUS"
 echo "=== Complete. Log: $LOG ==="

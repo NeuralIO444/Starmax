@@ -4,6 +4,8 @@
 #   starmax rip [options] [name]        image a disc and extract its HFS volumes
 #   starmax rescue [options] --src DIR  sort an extract into keepers/_junk/_review
 #   starmax batch [options] DIR         rescue every extract folder in DIR
+#   starmax wizard [--yes] [--dry-run]  guided rip + rescue of one disc
+#   starmax status                      every image and rescue, and what needs attention
 #   starmax index                       duplicate report across all rescued discs
 #   starmax config                      show settings and where they come from
 #   starmax config init                 write a starter config file
@@ -25,7 +27,7 @@ SCRIPTS="$ROOT/scripts"
 # shellcheck source=../scripts/lib/common.sh
 . "$SCRIPTS/lib/common.sh"
 
-usage() { sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$self"; }
 
 cmd="${1:-help}"
 [[ $# -gt 0 ]] && shift
@@ -33,6 +35,8 @@ case "$cmd" in
   rip)    exec "$SCRIPTS/rip-old-mac-cd.sh" "$@" ;;
   rescue) exec "$SCRIPTS/rescue-cd.sh" "$@" ;;
   batch)  exec "$SCRIPTS/batch-rescue.sh" "$@" ;;
+  wizard) exec python3 "$STARMAX_LIB/wizard.py" "$@" ;;
+  status) exec python3 "$STARMAX_LIB/status.py" "$STARMAX_IMAGES" "$STARMAX_OUT" ;;
   index)
     mkdir -p "$STARMAX_OUT"
     exec python3 "$STARMAX_LIB/dedupe.py" "$STARMAX_OUT" ;;
@@ -49,6 +53,14 @@ STARMAX_OUT=~/Desktop/CD-Archive
 # Extra comma-separated names for rescue sorting
 STARMAX_KEEP=
 STARMAX_JUNK=
+# Globs that always go to keepers, and how many of a kind make a folder a keeper
+STARMAX_KEEP_PATTERNS=
+STARMAX_QXD_THRESHOLD=1
+STARMAX_FONT_THRESHOLD=2
+STARMAX_IMAGE_THRESHOLD=5
+# Default --device for rip, and 1 for a macOS notification when jobs finish
+STARMAX_DEVICE=
+STARMAX_NOTIFY=0
 CFG
       echo "Wrote $cfg"
     else
@@ -58,7 +70,8 @@ CFG
     case "${1:-}" in
       rip) exec "$SCRIPTS/rip-old-mac-cd.sh" --help ;;
       rescue) exec "$SCRIPTS/rescue-cd.sh" --help ;;
-      batch) sed -n '2,17p' "$SCRIPTS/batch-rescue.sh" | sed 's/^# \{0,1\}//' ;;
+      wizard) exec python3 "$STARMAX_LIB/wizard.py" --help ;;
+      batch) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$SCRIPTS/batch-rescue.sh" ;;
       *) usage ;;
     esac ;;
   *) echo "Unknown command: $cmd" >&2; usage >&2; exit 1 ;;
