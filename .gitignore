@@ -1,3 +1,5 @@
 .DS_Store
 *.iso
 *-keepers.zip
+__pycache__/
+*.pyc
