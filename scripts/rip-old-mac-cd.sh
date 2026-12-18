@@ -1,37 +1,53 @@
 #!/bin/bash
-# rip-old-mac-cd.sh — Phase 1+2 hardened HFS CD rip + extract
+# rip-old-mac-cd.sh — image an OS 9-era HFS CD and extract every HFS volume on it
 # Preferred hardware: HL-DT-ST DVDRAM GP60NB60 (more reliable on aged CDs).
 #
 # Usage: scripts/rip-old-mac-cd.sh [options] [name]
 #
 # Options:
-#   -d, --device DEV     Force HFS device (e.g. /dev/disk4s1s2). Strongly preferred when auto-detect is ambiguous.
-#   -o, --outdir DIR     Archive dir (default: ~/cd-archive)
+#   -d, --device DEV     Disc to image (e.g. /dev/disk4). A slice such as /dev/disk4s1s2
+#                        is widened to its whole disc unless --slice-only is given.
+#                        A regular file is treated as an existing image (handy for re-runs/tests).
+#   --slice-only         Image only the slice given with --device (the old behaviour)
+#   --resume-with DEV    Re-read only the unreadable sectors of an existing rip from another
+#                        drive, using the same ddrescue map. Needs the rip's name.
+#   -o, --outdir DIR     Image dir (default: $STARMAX_IMAGES, ~/cd-archive)
 #   -n, --no-eject       Skip eject
 #   --slow               More conservative ddrescue (extra retries, lower speed) for aged CDs
 #   -v, --verbose
 #   -h, --help
 #
-# Name optional (auto from volume or OldMacCD-<timestamp>). Must be unique — refuses to overwrite an existing ISO.
-# Permanent ISO + .sha256 kept. Extracts to ~/Desktop/<name>/.
-# Prefer the GP60NB60. Always confirm media with: drutil -drive 1 status
-# Auto-detect is fragile; use --device when multiple slices or drives are present.
+# The whole disc is imaged from the raw device (/dev/rdiskN) as the preservation master,
+# so every HFS slice and the partition map are kept in one file. Each HFS volume is then
+# copied out to a temporary image for impluse (it can't read whole-disc images) and extracted
+# to $STARMAX_EXTRACT_ROOT/<name>/ (one subfolder per volume when the disc has several).
+# Name optional (auto from first volume or OldMacCD-<timestamp>); refuses to overwrite an image.
+# Writes <name>.iso, .sha256, .status (complete / incomplete N bytes unreadable) and the ddrescue map.
 
 set -euo pipefail
 
-ARCHIVE_DIR="${HOME}/cd-archive"
-LOG_DIR="${ARCHIVE_DIR}/logs"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+
+ARCHIVE_DIR="$STARMAX_IMAGES"
+LOG_DIR="$STARMAX_LOGS"
+DEV_PREFIX="${STARMAX_DEV_PREFIX:-/dev}"   # tests point this at a temp dir
 FORCE_DEV=""
+SLICE_ONLY=0
+RESUME_DEV=""
 NO_EJECT=0
 VERBOSE=0
 SLOW=0
 NAME=""
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# //'; exit 0; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -d|--device) FORCE_DEV="$2"; shift 2 ;;
+    --slice-only) SLICE_ONLY=1; shift ;;
+    --resume-with) RESUME_DEV="$2"; shift 2 ;;
     -o|--outdir) ARCHIVE_DIR="$2"; shift 2 ;;
     -n|--no-eject) NO_EJECT=1; shift ;;
     --slow) SLOW=1; shift ;;
@@ -42,101 +58,159 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ -n "$RESUME_DEV" && -z "$NAME" ]] && { echo "ERROR: --resume-with needs the name of the rip to resume." >&2; exit 1; }
+
 mkdir -p "$ARCHIVE_DIR" "$LOG_DIR"
 TS=$(date +%Y%m%d-%H%M%S)
 LOG="$LOG_DIR/rip-$TS.log"
 exec > >(tee -a "$LOG") 2>&1
 echo "=== Starmax rip $TS ==="
 echo "Log: $LOG"
-echo "Tip: prefer the GP60NB60. Run 'drutil -drive 1 status' to confirm media before imaging."
-echo "Auto-detect is fragile — use --device /dev/diskXsY when unsure."
+[[ $VERBOSE -eq 1 ]] && starmax_show_config
 
-command -v impluse-hfs >/dev/null 2>&1 || { echo "ERROR: impluse-hfs missing. See README."; exit 1; }
+IMPLUSE=$(starmax_find_impluse) || { echo "ERROR: impluse (impluse-hfs) not found. See README."; exit 1; }
 
-# Device discovery (manual override preferred when multiple optical drives or nested slices)
-if [[ -n "$FORCE_DEV" ]]; then
-  HFS_DEV="$FORCE_DEV"
-  CD_DISK=$(diskutil info "$HFS_DEV" 2>/dev/null | awk '/Part of Whole:/ {print $NF; exit}' || echo "unknown")
-  echo "Forced device: $HFS_DEV (whole: $CD_DISK)"
+# /dev/disk4s1s2 -> disk4 ; disk4 -> disk4
+whole_of() { local id="${1##*/}"; id="${id#r}"; echo "${id%%s[0-9]*}"; }
+raw_of() { echo "$DEV_PREFIX/r$(whole_of "$1")"; }
+
+# --- Which device to image ---------------------------------------------------
+CD_DISK=""   # whole-disc identifier for eject, empty for image files
+pick_device() {
+  local dev="$1"
+  if [[ -f "$dev" ]]; then
+    SRC_DEV="$dev"; echo "Source is an image file: $SRC_DEV"; return
+  fi
+  CD_DISK=$(whole_of "$dev")
+  if [[ $SLICE_ONLY -eq 1 ]]; then
+    SRC_DEV="$dev"; echo "Slice only: $SRC_DEV (whole disc $CD_DISK not imaged)"
+  else
+    SRC_DEV=$(raw_of "$dev"); echo "Imaging whole disc: $SRC_DEV (from $dev)"
+  fi
+}
+
+if [[ -n "$RESUME_DEV" ]]; then
+  pick_device "$RESUME_DEV"
+elif [[ -n "$FORCE_DEV" ]]; then
+  pick_device "$FORCE_DEV"
 else
-  # bash 3.2 (macOS /bin/bash) has no mapfile
-  CANDIDATES=()
-  while IFS= read -r line; do CANDIDATES+=("$line"); done < <(diskutil list | awk '
-    /^\/dev\/ { d=$1; c=0 }
-    /CD_partition_scheme|BD_partition_scheme|DVD_partition_scheme/ { c=1 }
-    c && /Apple_HFS/ { print d, "/dev/" $NF }
-    !c && /Apple_HFS/ { print d, "/dev/" $NF }
-  ' | awk '!seen[$2]++')
-  if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
-    echo "No HFS found."
+  echo "Tip: prefer the GP60NB60. 'drutil -drive 1 status' confirms media."
+  # Optical discs (CD/DVD/BD partition scheme) that carry at least one Apple_HFS slice.
+  # Internal and external hard drives also use Apple_HFS, so they are never candidates.
+  DISKS=()
+  while IFS= read -r d; do [[ -n "$d" ]] && DISKS+=("$d"); done < <(diskutil list | awk '
+    /^\/dev\// { d=$1; optical=0 }
+    /CD_partition_scheme|DVD_partition_scheme|BD_partition_scheme/ { optical=1 }
+    optical && /Apple_HFS/ && !seen[d]++ { print d }')
+  if [[ ${#DISKS[@]} -eq 0 ]]; then
+    echo "No optical disc with an HFS volume found."
     echo "1. Insert disc and click Ignore."
     echo "2. drutil -drive 1 status  (should show media, not 'No Media Inserted')"
-    echo "3. diskutil list  (identify Apple_HFS slice by eye)"
-    echo "4. Re-run with --device /dev/diskXsY"
+    echo "3. diskutil list  (find the disc)"
+    echo "4. Re-run with --device /dev/diskN"
     exit 1
   fi
-  read -r CD_DISK HFS_DEV <<< "${CANDIDATES[0]}"
-  echo "Detected: $HFS_DEV (on $CD_DISK)"
-  [[ ${#CANDIDATES[@]} -gt 1 ]] && echo "Multiple candidates — strongly prefer --device (GP60NB60 recommended)."
+  if [[ ${#DISKS[@]} -gt 1 ]]; then
+    echo "ERROR: more than one HFS disc inserted (${DISKS[*]}). Pick one with --device."
+    exit 1
+  fi
+  pick_device "${DISKS[0]}"
 fi
 
 [[ -z "$NAME" ]] && NAME="OldMacCD-$TS"
 ISO="$ARCHIVE_DIR/$NAME.iso"
+MAP="$ARCHIVE_DIR/$NAME.ddrescue.map"
 
-# Unique name enforcement (prototype lesson)
-if [[ -e "$ISO" ]]; then
-  echo "ERROR: $ISO already exists. Use a unique descriptive name."
+if [[ -n "$RESUME_DEV" ]]; then
+  [[ -f "$ISO" ]] || { echo "ERROR: nothing to resume: $ISO not found."; exit 1; }
+  [[ -f "$MAP" ]] || { echo "ERROR: $MAP not found; only ddrescue rips can be resumed."; exit 1; }
+  command -v ddrescue >/dev/null 2>&1 || { echo "ERROR: resuming needs ddrescue (brew install ddrescue)."; exit 1; }
+elif [[ -e "$ISO" ]]; then
+  echo "ERROR: $ISO already exists. Use a unique name, or --resume-with DEV to re-read its bad sectors."
   exit 1
 fi
 
-DEST="$HOME/Desktop/$NAME"
-echo "Imaging $HFS_DEV -> $ISO"
-
+# --- Image ---------------------------------------------------------------------
+echo "Imaging $SRC_DEV -> $ISO"
 if command -v ddrescue >/dev/null 2>&1; then
-  echo "Using ddrescue"
-  MAP="$ARCHIVE_DIR/$NAME.ddrescue.map"
-  OPTS="-d -r3"
-  [[ $SLOW -eq 1 ]] && OPTS="-d -r5 --max-read-rate=4M"
-  sudo ddrescue $OPTS "$HFS_DEV" "$ISO" "$MAP" || echo "ddrescue finished with residual errors (map: $MAP)"
+  # Raw devices are already uncached, so no -d. Optical sectors are 2048 bytes.
+  OPTS=(-b 2048 -r3)
+  [[ $SLOW -eq 1 ]] && OPTS=(-b 2048 -r5 --max-read-rate=4M)
+  [[ -n "$RESUME_DEV" ]] && echo "Resuming with existing map: only unreadable areas are read."
+  sudo ddrescue "${OPTS[@]}" "$SRC_DEV" "$ISO" "$MAP" || echo "ddrescue finished with residual errors (map: $MAP)"
 else
-  echo "WARNING: ddrescue not found (brew install ddrescue). Using plain dd."
-  sudo dd if="$HFS_DEV" of="$ISO" bs=2048 status=progress || { echo "dd failed"; exit 1; }
+  echo "WARNING: ddrescue not found (brew install ddrescue). Using plain dd; bad sectors can't be tracked or resumed."
+  sudo dd if="$SRC_DEV" of="$ISO" bs=2048 || { echo "dd failed"; exit 1; }
 fi
-sudo chown "$USER:$(id -gn)" "$ISO" 2>/dev/null || sudo chown "$USER" "$ISO"
+sudo chown "$USER:$(id -gn)" "$ISO" "$MAP" 2>/dev/null || sudo chown "$USER" "$ISO" 2>/dev/null || true
+[[ -s "$ISO" ]] || { echo "ERROR: image is empty: $ISO"; exit 1; }
 
-# Auto volume name (only if still default and no collision)
-if [[ "$NAME" == OldMacCD-* ]]; then
-  VOL=$(impluse-hfs list "$ISO" 2>/dev/null | awk -F' contains ' '/^💿 / { sub(/^💿 /, "", $1); print $1; exit }' || true)
-  if [[ -n "$VOL" ]]; then
-    SAFE=$(printf '%s' "$VOL" | tr -cd '[:alnum:] ._-')
-    if [[ -n "$SAFE" && ! -e "$ARCHIVE_DIR/$SAFE.iso" ]]; then
-      mv "$ISO" "$ARCHIVE_DIR/$SAFE.iso"
-      ISO="$ARCHIVE_DIR/$SAFE.iso"
-      DEST="$HOME/Desktop/$SAFE"
-      NAME="$SAFE"
-      echo "Auto-named from volume: $NAME"
-    fi
+# --- Find HFS volumes ------------------------------------------------------------
+WORK="$ARCHIVE_DIR/.work-$TS"
+VOLS=()
+while IFS= read -r v; do [[ -n "$v" ]] && VOLS+=("$v"); done < <(python3 "$STARMAX_LIB/apm.py" list "$ISO" || true)
+[[ ${#VOLS[@]} -eq 0 ]] && echo "WARNING: no HFS volume found in the image; nothing to extract."
+
+# Image file for volume N: the master itself when it's a bare volume, else a carved copy.
+vol_image() {
+  local idx="$1" length
+  length=$(printf '%s\n' "${VOLS[$idx]}" | cut -f4)
+  if [[ -z "$length" ]]; then echo "$ISO"; return; fi
+  mkdir -p "$WORK"
+  python3 "$STARMAX_LIB/apm.py" carve "$ISO" "$idx" "$WORK/vol$idx.img"
+  echo "$WORK/vol$idx.img"
+}
+vol_name() { "$IMPLUSE" list "$1" 2>/dev/null | awk -F' contains ' '/^💿 / { sub(/^💿 /, "", $1); print $1; exit }' || true; }
+
+# --- Auto-name from the first volume ---------------------------------------------
+if [[ "$NAME" == OldMacCD-* && ${#VOLS[@]} -gt 0 ]]; then
+  VOL=$(vol_name "$(vol_image 0)")
+  SAFE=$(printf '%s' "$VOL" | tr -cd '[:alnum:] ._-')
+  if [[ -n "$SAFE" && ! -e "$ARCHIVE_DIR/$SAFE.iso" ]]; then
+    mv "$ISO" "$ARCHIVE_DIR/$SAFE.iso"
+    [[ -f "$MAP" ]] && mv "$MAP" "$ARCHIVE_DIR/$SAFE.ddrescue.map"
+    NAME="$SAFE"; ISO="$ARCHIVE_DIR/$NAME.iso"; MAP="$ARCHIVE_DIR/$NAME.ddrescue.map"
+    echo "Auto-named from volume: $NAME"
   fi
 fi
 
-# Checksum after any rename so the .sha256 names the final file
-echo "SHA-256..."
+# --- Checksum and completeness (after any rename) --------------------------------
 SHA=$(shasum -a 256 "$ISO" | awk '{print $1}')
 echo "$SHA  $NAME.iso" > "$ISO.sha256"
-echo "SHA-256: $SHA"
-
-mkdir -p "$DEST"
-echo "Extracting to $DEST"
-ERR="$LOG_DIR/extract-$TS.err"
-if impluse-hfs extract "$ISO" ':' >"$ERR" 2>&1; then
-  echo "Full extract OK."
+if [[ -f "$MAP" ]]; then
+  STATUS=$(python3 "$STARMAX_LIB/ddmap.py" "$MAP" "$(wc -c < "$ISO" | tr -d ' ')")
 else
-  echo "Full extract failed; resilient fallback (empty names / dupFNErr)."
-  if python3 - "$ISO" "$DEST" "$ERR" <<'PY'
+  STATUS="unknown (no ddrescue map)"
+fi
+echo "$STATUS" > "$ISO.status"
+echo "SHA-256: $SHA"
+echo "Image size: $(wc -c < "$ISO" | tr -d ' ') bytes"
+echo "Status: $STATUS"
+case "$STATUS" in incomplete*)
+  echo "Some sectors are unreadable. Try the other drive:"
+  echo "  scripts/rip-old-mac-cd.sh --resume-with /dev/diskN \"$NAME\"" ;;
+esac
+
+# --- Extract each volume -------------------------------------------------------------
+DEST="$STARMAX_EXTRACT_ROOT/$NAME"
+if [[ -e "$DEST" ]]; then
+  DEST="$DEST ($TS)"
+  echo "Extract folder exists; this run extracts to: $DEST"
+fi
+
+# Full extract, then a per-item fallback for volumes that trip impluse (empty names, dupFNErr)
+extract_volume() {
+  local img="$1" dir="$2" err="$LOG_DIR/extract-$TS-$3.err"
+  mkdir -p "$dir"
+  if (cd "$dir" && "$IMPLUSE" extract "$img" ':') >"$err" 2>&1; then
+    echo "  full extract OK"; return 0
+  fi
+  echo "  full extract failed; trying item by item (see $err)"
+  python3 - "$IMPLUSE" "$img" "$dir" "$err" <<'PY' || echo "  fallback extract failed too; see $err"
 import subprocess, sys, os, re, json
 DISC, FOLDER, FILE = '\U0001F4BF', '\U0001F4C1', '\U0001F4C4'
-iso, dest, err = sys.argv[1:4]
-out = subprocess.run(['impluse-hfs','list',iso], capture_output=True, text=True).stdout
+impluse, img, dest, err = sys.argv[1:5]
+out = subprocess.run([impluse, 'list', img], capture_output=True, text=True).stdout
 vol, items, seen = None, [], set()
 for line in out.splitlines():
     m = re.match('^' + DISC + r' (.+) contains \d+ items$', line)
@@ -146,21 +220,39 @@ for line in out.splitlines():
         if name and name not in seen: seen.add(name); items.append(name)
 if not items: sys.exit(1)
 os.makedirs(dest, exist_ok=True); os.chdir(dest)
-ok=bad=0; fails=[]
+ok = bad = 0; fails = []
 for name in items:
-    r = subprocess.run(['impluse-hfs','extract',iso,f'{vol}:{name}'], capture_output=True, text=True)
-    if r.returncode==0 or 'already exists' in (r.stdout+r.stderr): ok+=1
-    else: bad+=1; fails.append({'name':name,'err':r.stderr[:300]}); print(f'FAIL: {name}')
-print(f'{ok}/{len(items)} top-level OK')
+    r = subprocess.run([impluse, 'extract', img, f'{vol}:{name}'], capture_output=True, text=True)
+    if r.returncode == 0 or 'already exists' in (r.stdout + r.stderr): ok += 1
+    else: bad += 1; fails.append({'name': name, 'err': r.stderr[:300]}); print(f'  FAIL: {name}')
+print(f'  {ok}/{len(items)} top-level items OK')
 if fails:
-    with open(err+'.json','w') as f: json.dump(fails,f,indent=2)
-    print('Failures:', err+'.json')
+    with open(err + '.json', 'w') as f: json.dump(fails, f, indent=2)
+    print('  Failures:', err + '.json')
 PY
-  then :; else echo "Fallback extract failed too; see $ERR (continuing so the disc still ejects)."; fi
-fi
+}
 
+i=0
+while [[ $i -lt ${#VOLS[@]} ]]; do
+  img=$(vol_image "$i")
+  if [[ ${#VOLS[@]} -eq 1 ]]; then
+    dir="$DEST"
+  else
+    vname=$(vol_name "$img" | tr -cd '[:alnum:] ._-')
+    dir="$DEST/${vname:-volume-$i}"
+    [[ -e "$dir" ]] && dir="$dir-$i"
+  fi
+  echo "Volume $i -> $dir"
+  extract_volume "$img" "$dir" "$i"
+  i=$((i+1))
+done
+# Carved images are copies of parts of the master; re-carve with scripts/lib/apm.py if needed.
+[[ -d "$WORK" ]] && rm -rf "$WORK"
+
+echo
 echo "Files extracted: $(find "$DEST" -type f 2>/dev/null | wc -l | tr -d ' ')"
-echo "ISO (preservation master): $ISO"
-echo "SHA: $SHA"
-[[ $NO_EJECT -eq 0 ]] && diskutil eject "$CD_DISK" 2>/dev/null || true
+echo "Image (preservation master): $ISO"
+echo "SHA-256: $SHA"
+echo "Status: $STATUS"
+if [[ $NO_EJECT -eq 0 && -n "$CD_DISK" ]]; then diskutil eject "$CD_DISK" >/dev/null 2>&1 || true; fi
 echo "=== Complete. Log: $LOG ==="
